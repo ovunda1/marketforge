@@ -1,5 +1,8 @@
-import "@fontsource/hanken-grotesk/400.css";
-import "@fontsource/hanken-grotesk/700.css";
+import "@fontsource/press-start-2p/latin-400.css";
+import "@fontsource/geist/latin-400.css";
+import "@fontsource/geist/latin-500.css";
+import "@fontsource/geist-mono/latin-400.css";
+import "@fontsource/geist-mono/latin-500.css";
 import "./styles/app.css";
 
 import { StrictMode } from "react";

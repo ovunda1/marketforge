@@ -6,7 +6,7 @@ analytics layer (`research/`) via pybind11 bindings (`bindings/`, module `mfengi
 and FastAPI services (`services/`) expose it over REST/WebSocket. The same engine
 library runs both the live exchange and backtests. `SPEC.md` is the full build spec.
 
-## Current milestone: 11b (Dashboard redesign)
+## Current milestone: 11c (Dashboard redesign, arcade)
 
 Build one milestone per session. Do not start the next milestone until the current
 one has passing tests in CI and a commit.
@@ -111,24 +111,29 @@ make projection-rebuild      # Postgres projection rebuilt from the journals
 Dashboard (M11, `dashboard/`, docs/dashboard.md, docs/learning/m11.md): React + TypeScript
 (strict) + Vite, served by nginx in the compose stack (http://127.0.0.1:8080; `/api/*` and
 `/ws/*` proxied to the gateway). Node from Homebrew; `make dashboard-deps` runs `npm ci`.
-The market-data client (`src/lib/bookClient.ts`), the price parser (`src/lib/money.ts`) and
-the backtest form rules (`src/lib/backtestForm.ts`) have Python twins; both sides run the
-fixtures in `tests/fixtures/{marketdata,ticks,backtest_form}/` (regenerate market data with
-`.venv/bin/python tests/services/marketdata_fixtures.py`). Prices stay integer ticks in the
+The market-data client (`src/lib/bookClient.ts`) and the price parser (`src/lib/money.ts`)
+have Python twins; both sides run the fixtures in `tests/fixtures/{marketdata,ticks}/`
+(regenerate market data with `.venv/bin/python tests/services/marketdata_fixtures.py`).
+`tests/fixtures/backtest_form/` is checked by the API's validator only (the browser form
+went in M11c). Prices stay integer ticks in the
 browser (BigInt digits, never a float). Every integer the API returns is bounded below 2**53
 or a string (`services/common/safe_json.py`); the gateway refuses an unsafe one and the
 browser's `parseJson` throws on one. API keys: memory + sessionStorage only, never
 localStorage. Live symbols are fictional (ACME, GLOBEX, INITECH; SMOKE for gateway-smoke);
-real tickers only on backtest pages, labelled historical. Every reject and error code has a
-message + fix in `dashboard/src/content/rejects.json` (a test compares with the enums). The
-Overview's numbers come from results files at build time (`dashboard/facts.config.ts`):
-`make facts` writes `results/tests.json`, `make difftest-long` writes `results/difftest.json`.
+only `listed: true` instruments appear in the Demo switcher; real tickers only on Research
+pages, labelled historical. Every reject and error code has a
+message + fix in `dashboard/src/content/rejects.json` (a test compares with the enums). `make facts`
+writes `results/tests.json`, `make difftest-long` writes `results/difftest.json` (no page
+reads them since M11c; they are for the README).
 Practice accounts (demo mode, `MF_DEMO_MODE`): per-IP limit with `X-Forwarded-For` believed
 only from `MF_TRUSTED_PROXIES`; at most 2 backtests queued/running, form only.
-Design (M11b, docs/learning/m11b.md): Swiss style, white/#111, Hanken Grotesk, 12-column grid,
-no radius/shadow/cards; green = buy, red = sell or error, gold only as a line or fill, never
-text (`src/lib/contrast.test.ts`). Every user-visible sentence goes in `src/copy.ts` (a test
-walks the sources); terms are `<Term k=…>` with definitions on `/glossary`.
+Design (M11c, docs/learning/m11c.md, replaces M11b's Swiss look): arcade terminal. Routes `/`
+(typing intro once per session, PRESS START, Demo/Research menu), `/demo`, `/research`,
+`/about`. Pure black, dim green dotted screen border; all text blue #6ea8ff (#4a7fcc
+quieter), green = buy, red = sell, no other colors, glow, gradients or shadows; Press Start 2P
+only for the wordmark, Geist for UI, Geist Mono for numbers; fades of 200–300 ms, reduced
+motion stops typing/blinking/marching (`src/lib/contrast.test.ts` enforces tokens and fonts).
+Every user-visible sentence goes in `src/copy.ts` (a test walks the sources).
 
 ```sh
 make test-dashboard      # tsc + Vitest

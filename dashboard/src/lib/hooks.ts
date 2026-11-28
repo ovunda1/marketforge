@@ -32,6 +32,7 @@ export interface Instrument {
   symbol: string;
   tick_size: string;
   name: string;
+  listed: boolean; // shown in the symbol switcher; unlisted ones (tooling, tests) only by URL
 }
 
 let instrumentsCache: Promise<Instrument[]> | null = null;

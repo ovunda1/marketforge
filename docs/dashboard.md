@@ -1,17 +1,16 @@
-# Dashboard (M11, M11b)
+# Dashboard (M11, M11b, M11c)
 
 The web UI of the compose stack: <http://127.0.0.1:8080> after `make up`. React 18 and
 TypeScript (strict), built by Vite into a static site that nginx serves (`deploy/
 dashboard.Dockerfile`, `deploy/nginx.conf`); nginx also proxies `/api/*` (prefix
-stripped) and `/ws/*` to the gateway, so the site and the API share one origin. The design
-and its reasons are in `docs/learning/m11.md`; the Swiss redesign (M11b) in
-`docs/learning/m11b.md`.
+stripped) and `/ws/*` to the gateway, so the site and the API share one origin. The
+original design and its reasons are in `docs/learning/m11.md`; the current "arcade
+terminal" redesign (M11c, which replaced M11b's Swiss look) in `docs/learning/m11c.md`.
 
 ```sh
 make up                 # the stack, dashboard included
 make test-dashboard     # tsc + Vitest (unit tests, including the shared fixtures)
 make e2e                # Playwright (headless Chromium) on a fresh test stack; KEEP=1 keeps it
-make facts              # results/tests.json: the test counts the Overview shows
 cd dashboard && npm run dev   # Vite on :5173, proxying to a running gateway (MF_API_URL)
 ```
 
@@ -19,30 +18,22 @@ cd dashboard && npm run dev   # Vite on :5173, proxying to a running gateway (MF
 
 | Route | What | Data |
 | --- | --- | --- |
-| `/` | Overview: architecture, engine throughput and latency, test counts, the 1M-command differential test, the showcase result | built in from results files (below) |
-| `/market/:symbol` | Live market: status strip, price ladder, order form, trade tape, your account | `/ws/marketdata`, `/ws/executions`, REST |
-| `/backtests` | every run on this server and the showcase runs | `GET /backtests` |
-| `/backtests/new` | the backtest form | `GET /backtests/catalog`, `POST /backtests` |
-| `/backtests/:id` | one run: summary sentence, progress, equity curve, drawdown, costs, gross vs net | `GET /backtests/{id}`, `/ws/backtests/{id}` |
-| `/how-it-works` | the life of an order, links to the code and docs | static |
-| `/glossary` | every underlined term, defined | static (`copy.ts`) |
-| `/about` | who built it and why, links | static |
+| `/` | Start screen: the wordmark types out (once per session), PRESS START, then a two-item menu (Demo, Research) | static |
+| `/demo`, `/demo/:symbol` | the live market: symbol switcher and last price, order book, order form, trades, your orders and positions; epoch, `seq_no` and latency behind Details | `/ws/marketdata`, `/ws/executions`, REST |
+| `/research` | the showcase runs first, then every run on this server | `GET /backtests` |
+| `/research/:id` | one run: summary sentence, progress, equity curve, drawdown, costs, gross vs net | `GET /backtests/{id}`, `/ws/backtests/{id}` |
+| `/about` | one paragraph and a link to the code (the corner link on every other page) | static |
 
-Every page carries the banner "Simulated market"; the Live market page labels each
-symbol "fictional company · simulated prices". The footer credits the author and links to
-GitHub, About and the Glossary. "Backtests use historical data and are not investment
-advice." appears on the backtest list, every run page and About. Live market lists only the instruments the exchange lists, all fictional (ACME,
-GLOBEX, INITECH, SMOKE). Real tickers appear only on backtest pages, marked "historical
-data".
+The Overview, How it works, the tour, the Glossary, the term tooltips and the backtest form
+were removed in M11c (an end-to-end test checks the old routes are gone). The engineering
+numbers the Overview showed belong in the README.
 
-## The Overview's numbers
-
-Read at build time by `dashboard/facts.config.ts` (the `virtual:facts` module), never
-typed in: `bench/results/replay.json` (`make bench`), `results/tests.json` (`make facts`),
-`results/difftest.json` (`make difftest-long`), `research/showcase/*/metrics.json` and the
-Tiingo manifest. Only the fields the page shows reach the bundle. A missing file shows
-"Not recorded yet: run make …". An end-to-end test compares the rendered numbers with the
-files.
+The Demo page carries a small SIMULATED tag; its symbols are all fictional (ACME, GLOBEX,
+INITECH). The switcher lists only instruments marked `listed: true` in
+`deploy/config/instruments*.yaml` (`GET /instruments` returns the flag); SMOKE and the test
+stack's per-suite symbols trade the same and open by URL only. Real tickers appear only on
+Research pages, named as historical data, with "Backtests use historical data and are not
+investment advice."
 
 ## Live market
 
@@ -51,13 +42,13 @@ files.
   `md_seq` or a new epoch (the matcher restarted) closes the socket and opens a new one,
   which starts with a snapshot; after `resnapshot` the server sends the snapshot by itself;
   a dropped connection reconnects with backoff. Renders are batched to one per frame.
-- The status strip shows the connection state (an icon and a word), epoch, the journal's
-  `seq_no`, `md_seq` and the round-trip time of `{"type": "ping"}` messages. "Show
-  technical details" adds the feed's counters, close codes and the last requests (status,
-  latency, API worker, request id), a `seq_no` column on the tape, and error codes.
+- Details (`src/components/TechDetails.tsx`) shows the connection state, epoch, the
+  journal's `seq_no`, `md_seq`, the round trip of `{"type": "ping"}`, the feed's counters
+  and close codes, the account, a field for an existing API key and the last requests
+  (status, latency, API worker, request id).
 - Orders: `POST /orders` with a fresh `client_order_id`; the result is a sentence
-  (`src/lib/orderResult.ts`). Open orders, fills and positions refresh after each order
-  and on every execution report, reading with `min_seq_no` so the projection has caught up.
+  (`src/lib/orderSummary.ts`). Open orders and positions refresh after each order and on
+  every execution report, reading with `min_seq_no` so the projection has caught up.
 
 ## Prices: text to ticks
 
@@ -79,61 +70,60 @@ unsafe integer at all (docs/services.md). A source test forbids `Response.json()
 
 ## Accounts and keys
 
-"Try trading" calls `POST /practice-accounts` (demo mode only) and keeps the key in memory
-and `sessionStorage` (`mf.session`): it survives a reload, not closing the tab, and is not
-shared with other tabs. Never `localStorage` (a source test and an end-to-end test check).
-A 401 forgets the key. A pasted key is checked with `GET /accounts/me`. Practice accounts
-are traders; they may queue backtests only through the form, two at a time.
+The first order on Demo opens a practice account silently (`POST /practice-accounts`, demo
+mode only) and keeps the key in memory and `sessionStorage` (`mf.session`): it survives a
+reload, not closing the tab, and is not shared with other tabs. Never `localStorage` (a
+source test and an end-to-end test check). A 401 forgets the key. A key pasted under
+Details is checked with `GET /accounts/me`. The start screen's "intro seen" flag is also
+per session (`mf.intro.seen`).
 
 ## Backtests
 
-The form validates as you type (`src/lib/backtestForm.ts`, the twin of
-`services/common/backtest_form.py`, both run `tests/fixtures/backtest_form/cases.json`)
-against the catalog: dates inside the data, enough trading days for one training plus one
-test window, the longest lookback inside the training window, a universe the strategy can
-use, at most 12 parameter combinations. A run page leads with one sentence
-(`src/lib/runSummary.ts`) that says, from the deflated Sharpe ratio, whether the result is
-statistically significant (at least 0.95) or could well be luck, and shows how many runs
-this server has made, failed ones included, with a note on overfitting.
+The dashboard no longer has a form; runs are queued through the API (`POST /backtests`),
+which still validates them with `services/common/backtest_form.py` against
+`tests/fixtures/backtest_form/cases.json`, and practice accounts may have two queued or
+running. A run page leads with one sentence (`src/lib/runSummary.ts`) that says, from the
+deflated Sharpe ratio, whether the result is statistically significant (at least 0.95) or
+could well be luck.
 
-Charts are hand-written SVG (`src/components/Charts.tsx`): 2 px lines, a recessive grid,
-one axis, a legend plus end labels for two series, a crosshair tooltip on hover and on the
-arrow keys, and a year-end data table under each chart. Net is solid `#111`, gross dashed
-`#767676`: line style tells them apart as well as color. The SVG is drawn at its measured
+Charts are hand-written SVG (`src/components/Charts.tsx`), the one place the arcade look
+steps aside: plain sans-serif axes, a faint grid, a legend plus end labels for two series,
+a crosshair readout on hover and on the arrow keys, and a data table under each chart. Net
+is the solid blue line, gross the quieter dashed one. The SVG is drawn at its measured
 width, so its text keeps its size on a phone.
 
-## Design and words (M11b)
+## Design and words (M11c)
 
-- Swiss style: white, `#111` text, one grotesk (Hanken Grotesk, self-hosted through
-  `@fontsource`, tabular digits by default), a 12-column grid, 2–3 px black rules, numbered
-  sections; no rounded corners, shadows, cards or gradients. Monospace only inside "Show
-  technical details". Tokens are on `:root` in `src/styles/app.css`.
-- Color has one meaning each: green `#007A33` buy, red `#E3001B` sell or error, gold
-  `#B08D1F` only as a line or fill (active nav, section numbers, the tour outline, the Live
-  dot, the Try trading hover), never as text. `src/lib/contrast.test.ts` checks every pair
-  from the tokens.
+- Arcade terminal: pure black, a 2 px dim green dotted border 16 px inside the viewport
+  (`src/components/ScreenBorder.tsx`, an SVG rect so the dots are square; it marches
+  slowly). All text one soft blue (`#6ea8ff`, a quieter `#4a7fcc` for secondary text),
+  green `#3ddc84` buy, red `#ff5c5c` sell; Buy and Sell always carry the word. No other
+  colors, glow, gradients, shadows or scanlines. Tokens are on `:root` in
+  `src/styles/app.css`; `src/lib/contrast.test.ts` checks every text token is AA on black
+  and that no color appears outside the tokens.
+- Fonts (self-hosted through `@fontsource`): Press Start 2P only for the MARKETFORGE
+  wordmark (start screen and corner; a test checks no other rule uses it); Geist for UI
+  text, menu items and buttons (uppercase, 0.12em spacing); Geist Mono for every number.
+- Motion: fades of 200–300 ms; PRESS START pulses three times and then holds still (WCAG
+  2.2.2). `prefers-reduced-motion` turns off typing, blinking and the marching border.
 - Every user-visible sentence is in `src/copy.ts` (reject messages stay in
   `src/content/rejects.json`, re-exported there). `src/lib/copy.test.ts` walks every other
   source file's syntax tree and fails on JSX text, on readable attributes (aria-label,
   title, placeholder, alt) and on any phrase in a string literal.
-- Terms are dotted-underline buttons (`src/components/Term.tsx`): hover or keyboard focus
-  shows the definition, a click or tap pins it, a tap elsewhere or Esc closes it. The
-  definitions are the Glossary page.
 
 ## Accessibility
 
-Buy and sell always carry the word, never color alone; the side toggle and the
-segmented controls are real radio buttons (arrow keys work); every term is a button that
-opens on focus or tap and closes on Esc; the focus ring is 2 px solid `#111` (white on the
-black status bar); the account tabs follow the tab pattern; the tour is a
-non-modal dialog that takes focus and closes on Esc. Axe (WCAG 2.1 A/AA, serious and
-critical) runs on every page at desktop and phone width (375 px, no sideways scroll) in the
-end-to-end suite.
+Buy and sell always carry the word, never color alone; the side toggle and the segmented
+controls are real radio buttons (arrow keys work); the start menu moves with the arrows,
+Home/End and Tab, and Enter picks; any key while the wordmark types skips to PRESS START;
+the focus ring is a 2 px dotted blue outline; the account tabs follow the tab pattern. Axe
+(WCAG 2.1 A/AA, serious and critical) runs on every page at desktop and phone width
+(375 px, no sideways scroll) in the end-to-end suite.
 
 ## Tests
 
 | Suite | What |
 | --- | --- |
-| Vitest (`src/lib/*.test.ts`) | the book client and money parser against the shared fixtures; the order sentence; the form rules (shared cases); reject messages; the run summary; key storage; source rules; token contrast; copy location |
-| pytest | the same fixtures for the Python side (`tests/services/test_client_fixtures.py`, `test_backtest_form.py`); the gateway's M11 behavior (`test_dashboard_api.py`); content (`test_dashboard_content.py`) |
-| Playwright (`dashboard/e2e/`) | the Overview against the results files; ladder vs `GET /book`; a matcher restart; trading end to end; reject messages; keyboard-only trading; key storage; a backtest from the form to its result; the practice cap; axe and phone width on every page; the tour; term tooltips by keyboard, mouse and touch (390 px); the footer, Glossary and About; the docs' Authorize button. Screenshots: `dashboard/test-results/screenshots/` |
+| Vitest (`src/lib/*.test.ts`) | the book client and money parser against the shared fixtures; the order sentence; reject messages; the run summary; key storage; the intro timing and menu keys; source rules; token contrast and fonts; copy location |
+| pytest | the same fixtures for the Python side (`tests/services/test_client_fixtures.py`, `test_backtest_form.py`); the gateway's M11 behavior (`test_dashboard_api.py`); content, including which symbols are listed (`test_dashboard_content.py`) |
+| Playwright (`dashboard/e2e/`) | the start screen (typing once per session, skip, menu keys, reduced motion, even letter spacing, phone); the frame on every page (black, border, wordmark home, About corner, axe, phone width); removed pages gone; book vs `GET /book`; a matcher restart; trading end to end with a silent practice account; reject messages; keyboard-only trading; Details; Research list and runs; the docs' Authorize button. Screenshots: `dashboard/test-results/screenshots/` |

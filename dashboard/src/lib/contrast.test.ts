@@ -1,13 +1,16 @@
-// Color contrast of the design tokens (M11b), read from app.css itself: text pairs meet
-// WCAG AA (4.5:1), buy green and sell red included, as text and under white text, and the gold accent, used only as a line or fill, meets the 3:1 of
-// non-text marks against white while text on gold (#111) still meets 4.5:1.
+// Color contrast of the design tokens (M11c), read from app.css itself: every text color
+// (the blue, its quieter shade, buy green, sell red) meets WCAG AA (4.5:1) on black, and no
+// color is written anywhere in the stylesheet except as a token in :root. Press Start 2P is
+// the wordmark's alone; everything else is Geist, numbers Geist Mono.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
 const css = readFileSync(fileURLToPath(new URL("../styles/app.css", import.meta.url)), "utf8");
-const root = css.slice(css.indexOf(":root {"), css.indexOf("}", css.indexOf(":root {")));
+const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");
+const rootStart = bare.indexOf(":root {");
+const root = bare.slice(rootStart, bare.indexOf("}", rootStart));
 function token(name: string): string {
   const m = root.match(new RegExp(`--${name}:\\s*#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\\b`));
   if (!m) throw new Error(`--${name} not found in :root`);
@@ -31,16 +34,35 @@ describe("design tokens", () => {
     expect(contrast("#000000", "#ffffff")).toBeCloseTo(21, 5);
     expect(contrast("#777777", "#ffffff")).toBeCloseTo(4.48, 2);
   });
-  it.each([["ink", "bg"], ["ink-2", "bg"], ["muted", "bg"], ["red", "bg"], ["bg", "red"], ["green", "bg"],
-           ["bg", "green"], ["bg", "ink"], ["ink", "tint"], ["ink", "red-tint"], ["ink", "green-tint"]])("text %s on %s meets AA (4.5:1)", (fg, bg) => {
-    expect(contrast(token(fg), token(bg))).toBeGreaterThanOrEqual(4.5);
+  it("the ground is pure black", () => {
+    expect(token("bg")).toBe("#000000");
   });
-  it("gold is a visible line on white (3:1) and #111 text on gold meets AA", () => {
-    expect(contrast(token("gold"), token("bg"))).toBeGreaterThanOrEqual(3);
-    expect(contrast(token("ink"), token("gold"))).toBeGreaterThanOrEqual(4.5);
+  it.each(["ink", "ink-dim", "buy", "sell"])("text %s on black meets AA (4.5:1)", (fg) => {
+    expect(contrast(token(fg), token("bg"))).toBeGreaterThanOrEqual(4.5);
   });
-  it("gold is never a text color", () => {
-    const rules = css.replace(/\/\*[\s\S]*?\*\//g, "").split("}");
-    for (const rule of rules) expect(rule, rule.trim()).not.toMatch(/(^|[;{\s])color:\s*var\(--gold\)/);
+  it.each(["buy", "sell"])("black text on a %s fill (the selected side) meets AA", (fill) => {
+    expect(contrast(token("bg"), token(fill))).toBeGreaterThanOrEqual(4.5);
+  });
+  it("no color outside the tokens: no hex, rgb or named color in a rule, no glow or gradient", () => {
+    const rules = bare.slice(0, rootStart) + bare.slice(bare.indexOf("}", rootStart) + 1);
+    expect(rules).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(rules).not.toMatch(/\b(rgba?|hsla?)\(/);
+    expect(rules).not.toMatch(/(box|text)-shadow|gradient\(|drop-shadow/);
+    expect(rules).not.toMatch(/(^|[;{\s])(color|background|fill|stroke|border[a-z-]*):[^;}]*\b(white|black|red|green|blue|gray|grey)\b/);
+  });
+});
+
+describe("typography", () => {
+  const rules = bare.split("}").map((r) => r.trim()).filter(Boolean);
+  it("Press Start 2P only for the MARKETFORGE wordmark (start screen and corner)", () => {
+    const pixel = rules.filter((r) => /var\(--pixel\)/.test(r) && !r.startsWith(":root"));
+    expect(pixel.map((r) => r.slice(0, r.indexOf("{")).trim()).sort()).toEqual([".brand", ".wordmark"]);
+  });
+  it("UI text in Geist, numbers in Geist Mono, no VT323", () => {
+    expect(root).toMatch(/--sans:\s*"Geist"/);
+    expect(root).toMatch(/--mono:\s*"Geist Mono"/);
+    expect(rules.find((r) => r.startsWith("body"))).toMatch(/var\(--sans\)/);
+    expect(rules.find((r) => r.startsWith(".num"))).toMatch(/var\(--mono\)/);
+    expect(css).not.toMatch(/VT323/);
   });
 });

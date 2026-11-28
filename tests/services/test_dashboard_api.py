@@ -39,8 +39,8 @@ def deps() -> Deps:
 
 def test_instruments_and_config_need_no_key(deps: Deps) -> None:
     body = call(deps, "GET", "/instruments", key=None).json()
-    assert body["instruments"] == [{"symbol": "AAA", "tick_size": "0.01", "name": "Aaa Inc"},
-                                   {"symbol": "BBB", "tick_size": "0.05", "name": ""}]
+    assert body["instruments"] == [{"symbol": "AAA", "tick_size": "0.01", "name": "Aaa Inc", "listed": True},
+                                   {"symbol": "BBB", "tick_size": "0.05", "name": "", "listed": False}]
     cfg = call(deps, "GET", "/config", key=None).json()
     assert cfg["demo_mode"] is False and cfg["practice_backtest_cap"] == 2
     assert cfg["max_price_ticks"] <= MAX_SAFE and cfg["max_order_qty"] <= MAX_SAFE

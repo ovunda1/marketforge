@@ -132,7 +132,7 @@ def make_deps() -> Deps:
 
 
 SETTINGS = Settings(symbols=("AAA", "BBB"), request_timeout_s=0.5,
-                    instruments=(Instrument("AAA", "0.01", name="Aaa Inc"), Instrument("BBB", "0.05")))
+                    instruments=(Instrument("AAA", "0.01", name="Aaa Inc", listed=True), Instrument("BBB", "0.05")))
 
 
 def call(deps: Deps, method: str, path: str, key: str | None = TRADER_KEY, settings: Settings = SETTINGS,
