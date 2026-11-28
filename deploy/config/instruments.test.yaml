@@ -1,10 +1,11 @@
 # The compose-test stack (deploy/docker-compose.test.yml): one symbol per test area so
-# tests do not disturb each other's books.
+# tests do not disturb each other's books. Only the demo market is `listed` (shown in the
+# dashboard's switcher); the test symbols trade the same and stay reachable by URL.
 instruments:
   # The dashboard's end-to-end tests (M11), listed first: the demo market and the smoke symbol.
-  - {symbol: ACME, name: Acme Corporation, tick_size: "0.01", risk_config: risk.yaml}
-  - {symbol: GLOBEX, name: Globex, tick_size: "0.01", risk_config: risk.yaml}
-  - {symbol: INITECH, name: Initech, tick_size: "0.05", risk_config: risk.yaml}
+  - {symbol: ACME, listed: true, name: Acme Corporation, tick_size: "0.01", risk_config: risk.yaml}
+  - {symbol: GLOBEX, listed: true, name: Globex, tick_size: "0.01", risk_config: risk.yaml}
+  - {symbol: INITECH, listed: true, name: Initech, tick_size: "0.05", risk_config: risk.yaml}
   - {symbol: SMOKE, tick_size: "0.01"}
   # The API suite (M10):
   - {symbol: AAA, tick_size: "0.01"}

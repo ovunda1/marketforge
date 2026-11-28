@@ -1,15 +1,12 @@
-// Backtest charts (M11, M11b), hand-written SVG: equity curve (gross and net), drawdown, and
-// the cost breakdown. Thin marks, recessive grid, one axis per chart, a legend whenever there
-// are two series plus direct end labels, a crosshair tooltip on hover or keyboard, and a
-// data table for each chart. Net is solid black, gross dashed grey: line style as well as
-// color tells them apart (checked with the dataviz validator on white).
+// Backtest charts (M11, M11c), hand-written SVG: equity curve (gross and net) and drawdown.
+// Plain and readable, the one place the arcade look steps aside: sans-serif axes, a faint
+// grid, a legend when there are two series plus direct end labels, a crosshair readout on
+// hover or keyboard, and a data table for each chart. Net is the solid blue line, gross the
+// quieter dashed one: line style as well as shade tells them apart.
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 import { charts as C } from "../copy";
-import { microDollars, pct } from "../lib/format";
-
-const keyStyle = (key: Series["key"]) => ({ borderTopColor: `var(--series-${key})`,
-                                            borderTopStyle: key === "gross" ? "dashed" as const : "solid" as const });
+import { pct } from "../lib/format";
 
 const M = { top: 12, right: 64, bottom: 28, left: 56 };
 
@@ -48,13 +45,13 @@ function thin(n: number, max = 700): number[] {
 
 export interface Series { key: "net" | "gross"; label: string; values: number[] }
 
-export function LineChart({ title, dates, series, area = false, format = (v: number) => pct(v, 1) }: {
-  title: string; dates: string[]; series: Series[]; area?: boolean; format?: (v: number) => string;
+export function LineChart({ title, dates, series, area = false, short = false, format = (v: number) => pct(v, 1) }: {
+  title: string; dates: string[]; series: Series[]; area?: boolean; short?: boolean; format?: (v: number) => string;
 }) {
   const id = useId();
   const [hover, setHover] = useState<number | null>(null);
   const [ref, W] = useWidth<HTMLElement>();
-  const H = Math.round(Math.min(380, Math.max(220, W * 0.32)));
+  const H = Math.round(short ? Math.min(240, Math.max(160, W * 0.2)) : Math.min(380, Math.max(220, W * 0.32)));
   const n = dates.length;
   const { lo, hi, ticks, xYears } = useMemo(() => {
     const all = series.flatMap((s) => s.values).filter(Number.isFinite);
@@ -95,7 +92,7 @@ export function LineChart({ title, dates, series, area = false, format = (v: num
     <figure className="chart-wrap" ref={ref} style={{ margin: 0 }}>
       {series.length > 1 && (
         <div className="legend" aria-hidden="true">
-          {series.map((s) => <span key={s.key}><span className="key" style={keyStyle(s.key)} />{s.label}</span>)}
+          {series.map((s) => <span key={s.key}><span className={`key ${s.key}`} />{s.label}</span>)}
         </div>
       )}
       <svg viewBox={`0 0 ${W} ${H}`} className="chart" role="img" aria-labelledby={`${id}-t`} tabIndex={0} onKeyDown={onKey}
@@ -112,15 +109,14 @@ export function LineChart({ title, dates, series, area = false, format = (v: num
           <g key={s.key}>
             {area && <path className={`area ${s.key}`} d={`${path(s.values)}L${x(n - 1)},${y(0)}L${x(0)},${y(0)}Z`} />}
             <path className={`series ${s.key}`} d={path(s.values)} />
-            <circle className="end-dot" cx={x(n - 1)} cy={y(s.values[n - 1]!)} r={4} style={{ fill: `var(--series-${s.key})` }} />
-            <text className="label" x={x(n - 1) + 8} y={y(s.values[n - 1]!) + 4}>{format(s.values[n - 1]!)}</text>
+            <circle className={`end-dot ${s.key}`} cx={x(n - 1)} cy={y(s.values[n - 1]!)} r={3} />
+            <text className={`label ${s.key}`} x={x(n - 1) + 8} y={y(s.values[n - 1]!) + 4}>{format(s.values[n - 1]!)}</text>
           </g>
         ))}
         {hover !== null && (
           <g aria-hidden="true">
             <line className="cross" x1={x(hover)} x2={x(hover)} y1={M.top} y2={H - M.bottom} />
-            {series.map((s) => <circle key={s.key} className="end-dot" cx={x(hover)} cy={y(s.values[hover]!)} r={4}
-                                       style={{ fill: `var(--series-${s.key})` }} />)}
+            {series.map((s) => <circle key={s.key} className={`end-dot ${s.key}`} cx={x(hover)} cy={y(s.values[hover]!)} r={3} />)}
           </g>
         )}
         <rect x={M.left} y={M.top} width={W - M.left - M.right} height={H - M.top - M.bottom} fill="transparent"
@@ -134,7 +130,7 @@ export function LineChart({ title, dates, series, area = false, format = (v: num
         </div>
       )}
       <details>
-        <summary className="linkish">{C.table}</summary>
+        <summary>{C.table}</summary>
         <div className="scroll-x">
           <table className="data">
             <caption className="sr-only">{C.atYearEnd(title)}</caption>
@@ -147,47 +143,6 @@ export function LineChart({ title, dates, series, area = false, format = (v: num
             </tbody>
           </table>
         </div>
-      </details>
-    </figure>
-  );
-}
-
-export function CostBars({ byComponent }: { byComponent: Record<string, number | string> }) {
-  const id = useId();
-  const [ref, w] = useWidth<HTMLElement>();
-  const rows = Object.entries(byComponent)
-    .map(([k, v]) => ({ key: k, label: C.costs[k] ?? k, value: Number(v), raw: v }))
-    .filter((r) => r.value !== 0)
-    .sort((a, b) => b.value - a.value);
-  if (!rows.length) return <p className="muted">{C.noCostsCharged}</p>;
-  const max = Math.max(...rows.map((r) => Math.abs(r.value)));
-  const rowH = 32, labelW = Math.min(200, Math.round(w * 0.42)), valueW = Math.min(110, Math.round(w * 0.27));
-  const h = rows.length * rowH + 8;
-  return (
-    <figure ref={ref} style={{ margin: 0 }}>
-      <svg viewBox={`0 0 ${w} ${h}`} className="chart" role="img" aria-labelledby={`${id}-t`}>
-        <title id={`${id}-t`}>{C.costsTitle}</title>
-        {rows.map((r, i) => {
-          const bw = Math.max(2, (Math.abs(r.value) / max) * (w - labelW - valueW));
-          const y0 = 4 + i * rowH;
-          return (
-            <g key={r.key}>
-              <text className="label" x={labelW - 10} y={y0 + 19} textAnchor="end">{r.label}</text>
-              <rect className="bar" x={labelW} y={y0 + 6} width={bw} height={18}>
-                <title>{`${r.label}: ${microDollars(r.raw)}`}</title>
-              </rect>
-              <text className="label num" x={labelW + bw + 8} y={y0 + 19}>{microDollars(r.raw)}</text>
-            </g>
-          );
-        })}
-      </svg>
-      <details>
-        <summary className="linkish">{C.table}</summary>
-        <table className="data">
-          <caption className="sr-only">{C.costsCaption}</caption>
-          <thead><tr><th scope="col">{C.component}</th><th scope="col" className="num">{C.cost}</th></tr></thead>
-          <tbody>{rows.map((r) => <tr key={r.key}><th scope="row">{r.label}</th><td className="num">{microDollars(r.raw)}</td></tr>)}</tbody>
-        </table>
       </details>
     </figure>
   );

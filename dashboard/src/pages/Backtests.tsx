@@ -1,83 +1,47 @@
-// Backtests (M11, M11b): every run on this server (failed ones included) and the committed
-// showcase runs. Real tickers appear only on backtest pages, always marked as historical data.
+// Research (M11c): the showcase runs first, then every run on this server, newest first. Each
+// row: strategy, data, out-of-sample years, net Sharpe and whether that is significant. Real
+// tickers appear only on these pages, and the data is always named as historical.
 import { Link } from "react-router-dom";
 
 import { ErrorNote } from "../components/ErrorNote";
+import { MenuArrow } from "../components/MenuArrow";
 import { Panel } from "../components/Panel";
-import { Term } from "../components/Term";
-import { backtests as C, site, strategies } from "../copy";
+import { research as C, site, strategies } from "../copy";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { explain } from "../lib/rejects";
 import { DSR_THRESHOLD } from "../lib/runSummary";
-import { useTech } from "../lib/tech";
 
-interface Headline { sharpe: { gross: number; net: number }; dsr?: { net: number }; annual_return?: { net: number };
-                     period?: { start: string; end: string }; trials?: { backtests: number; dsr_trials: number } }
-export interface RunRow {
+interface Headline { sharpe: { gross: number; net: number }; dsr?: { net: number };
+                     period?: { start: string; end: string } }
+interface RunRow {
   id: string; status: string; featured: boolean; strategy: string | null; dataset: string; real_data: boolean;
-  costs: boolean; start: string | null; end: string | null; symbols: string[] | null; created_at?: string | null;
-  error?: string | null; headline: Headline | null;
+  start: string | null; end: string | null; headline: Headline | null;
 }
-export interface Counts { total: number; queued: number; running: number; done: number; failed: number }
-export interface RunList { runs: RunRow[]; featured: RunRow[]; counts: Counts }
+interface RunList { runs: RunRow[]; featured: RunRow[] }
 
-export const STRATEGY_LABEL = strategies;
+export const strategyLabel = (s: string | null) => strategies[s ?? ""] ?? s ?? C.backtest;
 
-export function DataChip({ real }: { real: boolean }) {
-  return real ? <span className="chip real">{C.historical}</span> : <span className="chip">{C.synthetic}</span>;
+function years(r: RunRow): string {
+  const p = r.headline?.period ?? (r.start ? { start: r.start, end: r.end ?? "" } : null);
+  return p ? `${p.start.slice(0, 4)}–${p.end.slice(0, 4)}` : "";
 }
 
-export function OverfittingNote({ counts, trials }: { counts: Counts | null; trials?: number }) {
+function Row({ r }: { r: RunRow }) {
+  const h = r.headline;
   return (
-    <div className="note" data-testid="overfitting-note">
-      <strong><Term k="overfitting">{C.recorded}</Term></strong>
-      <p>
-        {counts ? <>{C.serverRuns} <b data-testid="total-runs">{counts.total}</b>
-          {C.serverRunsTail(counts.total, counts.failed)}</> : null}
-        {C.overfitting(trials ?? null)}
-      </p>
-    </div>
-  );
-}
-
-function verdict(h: Headline | null): string {
-  if (!h?.dsr) return "–";
-  return h.dsr.net >= DSR_THRESHOLD ? C.significant : C.notSignificant;
-}
-
-function Rows({ rows, featured }: { rows: RunRow[]; featured?: boolean }) {
-  const { show } = useTech();
-  return (
-    <div className="scroll-x">
-      <table className="data runs">
-        <thead>
-          <tr>
-            <th scope="col">{C.cols.run}</th><th scope="col">{C.cols.status}</th><th scope="col">{C.cols.data}</th>
-            <th scope="col" className="num">{C.cols.period}</th>
-            <th scope="col" className="num"><Term k="sharpe">{C.cols.sharpe}</Term></th>
-            <th scope="col"><Term k="dsr">{C.cols.significance}</Term></th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.id} data-testid="run-row">
-              <th scope="row">
-                <Link to={`/backtests/${r.id}`}>{STRATEGY_LABEL[r.strategy ?? ""] ?? r.strategy ?? C.backtest}</Link>
-                {show && !featured && <span className="src mono"> {r.id}</span>}
-                {featured && <span className="src"> {C.showcase}</span>}
-              </th>
-              <td><span className={`status-pill ${r.status}`}>{r.status}</span></td>
-              <td>{r.dataset} <DataChip real={r.real_data} /></td>
-              <td className="num">{r.headline?.period ? `${r.headline.period.start.slice(0, 4)}–${r.headline.period.end.slice(0, 4)}`
-                : r.start ? `${r.start.slice(0, 4)}–${(r.end ?? "").slice(0, 4)}` : "–"}</td>
-              <td className="num hi">{r.headline ? r.headline.sharpe.net.toFixed(2) : "–"}</td>
-              <td>{verdict(r.headline)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <li data-testid="run-row">
+      <MenuArrow />
+      <div className="run-name">
+        <Link to={`/research/${r.id}`}>{strategyLabel(r.strategy)}</Link>
+        <span className="dim">{r.dataset}</span>
+      </div>
+      <span className="num dim">{years(r)}</span>
+      {h ? <>
+        <span><span className="k">{C.sharpe}</span> <span className="num">{h.sharpe.net.toFixed(2)}</span></span>
+        <span>{h.dsr ? (h.dsr.net >= DSR_THRESHOLD ? C.significant : C.notSignificant) : ""}</span>
+      </> : <span className="run-status dim">{C.status[r.status] ?? r.status}</span>}
+    </li>
   );
 }
 
@@ -85,22 +49,23 @@ export function Backtests() {
   const list = useAsync(() => api<RunList>("/backtests?limit=100"), []);
   const d = list.data;
   return (
-    <div className="page">
+    <div className="page research">
       <header className="page-head">
         <h1>{C.title}</h1>
-        <p>{C.intro}</p>
-        <p className="advice" data-testid="not-advice">{site.notAdvice}</p>
-        <div><Link className="btn primary" to="/backtests/new" data-testid="new-backtest">{C.run}</Link></div>
+        <p className="advice dim" data-testid="not-advice">{site.notAdvice}</p>
       </header>
       {list.error ? <ErrorNote e={explain(list.error)} /> : null}
-      <OverfittingNote counts={d?.counts ?? null} />
-      <Panel id="featured" n="01" title={C.featured} right={<span className="src">{C.featuredNote}</span>}>
-        {d ? <Rows rows={d.featured} featured /> : <p className="empty">{C.loading}</p>}
-      </Panel>
-      <Panel id="runs" n="02" title={C.serverList} right={<span className="src">{C.newestFirst}</span>}>
-        {d && d.runs.length === 0 ? <p className="empty">{C.empty}</p>
-          : d ? <Rows rows={d.runs} /> : <p className="empty">{C.loading}</p>}
-      </Panel>
+      {!d && !list.error && <p className="empty">{C.loading}</p>}
+      {d && d.featured.length > 0 && (
+        <Panel id="showcase" title={C.showcase}>
+          <ul className="runs">{d.featured.map((r) => <Row key={r.id} r={r} />)}</ul>
+        </Panel>
+      )}
+      {d && d.runs.length > 0 && (
+        <Panel id="runs" title={C.server}>
+          <ul className="runs">{d.runs.map((r) => <Row key={r.id} r={r} />)}</ul>
+        </Panel>
+      )}
     </div>
   );
 }

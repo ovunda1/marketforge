@@ -2,17 +2,21 @@
 # gets its own engine, journal and intake log under the matcher's data directory.
 # Every symbol is fictional (M11): simulated prices must never be mistaken for a real
 # stock's (a test checks this list against real tickers). SMOKE is for `make
-# gateway-smoke` only, so the smoke run never touches the demo market.
+# gateway-smoke` only, so the smoke run never touches the demo market. Only `listed`
+# symbols appear in the dashboard's symbol switcher; the rest stay reachable by URL.
 instruments:
   - symbol: ACME
+    listed: true
     name: Acme Corporation
     tick_size: "0.01"
     risk_config: risk.yaml
   - symbol: GLOBEX
+    listed: true
     name: Globex
     tick_size: "0.01"
     risk_config: risk.yaml
   - symbol: INITECH
+    listed: true
     name: Initech
     tick_size: "0.05"
     risk_config: risk.yaml

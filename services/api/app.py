@@ -466,9 +466,11 @@ def create_app(settings: Settings | None = None, deps: Deps | None = None) -> Fa
 
     @app.get("/instruments", tags=["market data"])
     async def get_instruments() -> Any:
-        """Listed symbols with their tick size (decimal text) and display name. All fictional."""
+        """Every symbol with its tick size (decimal text), display name and whether the dashboard
+        lists it in its symbol switcher (unlisted ones are for tooling and tests). All fictional."""
         return {"instruments": [{"symbol": s, "tick_size": instruments[s].tick_size if s in instruments else "1",
-                                 "name": instruments[s].name if s in instruments else ""}
+                                 "name": instruments[s].name if s in instruments else "",
+                                 "listed": instruments[s].listed if s in instruments else False}
                                 for s in settings.symbols]}
 
     @app.get("/config", tags=["ops"])

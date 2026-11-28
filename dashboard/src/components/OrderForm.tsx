@@ -1,21 +1,20 @@
-// Order entry (M11, M11b): a big Buy/Sell toggle (real radio buttons: arrow keys work), the
-// price pre-filled from the other side of the book, and a sentence saying what the order
+// Order entry (M11, M11c): a Buy/Sell toggle (real radio buttons: arrow keys work), the
+// price pre-filled from the other side of the book, and one line saying what the order
 // will do before it is placed. Typed text becomes integer ticks through money.ts (no
-// floating point); a price off the tick grid shows the two nearest valid prices.
+// floating point); a price off the tick grid shows the two nearest valid prices. With no
+// account yet, the first order opens a practice account silently (demo mode only).
 import { useEffect, useRef, useState } from "react";
 
 import { api } from "../lib/api";
+import { useDeployConfig } from "../lib/hooks";
 import { formatTicks, InputError, parsePrice, parseQty } from "../lib/money";
 import { describeResult, type OrderOut } from "../lib/orderResult";
 import { summarize, type OrderType, type Side, type Tif } from "../lib/orderSummary";
 import { explain, type Explained } from "../lib/rejects";
 import { isAuthError, useSession } from "../lib/session";
-import { useTech } from "../lib/tech";
 import { market, order as C } from "../copy";
 import { ErrorNote } from "./ErrorNote";
 import { Panel } from "./Panel";
-import { Term } from "./Term";
-import { TryTrading } from "./TryTrading";
 
 const TIFS: Tif[] = ["gtc", "day", "ioc", "fok"];
 
@@ -28,12 +27,12 @@ function parsed<T>(fn: () => T): { value: T | null; error: InputError | null } {
   }
 }
 
-export function OrderForm({ n, symbol, tickSize, bestBid, bestAsk, picked, onPlaced }: {
-  n: string; symbol: string; tickSize: string; bestBid: number | null; bestAsk: number | null;
+export function OrderForm({ symbol, tickSize, bestBid, bestAsk, picked, onPlaced }: {
+  symbol: string; tickSize: string; bestBid: number | null; bestAsk: number | null;
   picked: { price: number; n: number } | null; onPlaced: (seqNo: number | null) => void;
 }) {
-  const { session, end } = useSession();
-  const { show } = useTech();
+  const { session, end, startPractice } = useSession();
+  const config = useDeployConfig();
   const [side, setSide] = useState<Side>("buy");
   const [type, setType] = useState<OrderType>("limit");
   const [tif, setTif] = useState<Tif>("gtc");
@@ -48,7 +47,8 @@ export function OrderForm({ n, symbol, tickSize, bestBid, bestAsk, picked, onPla
   const priceRef = useRef<HTMLInputElement>(null);
 
   // Pre-fill: the best price on the other side (what a buy would pay now), until the
-  // person types their own; a new side or symbol pre-fills again.
+  // person focuses the field (a refill mid-edit would garble it); a new side or symbol
+  // pre-fills again.
   const prefill = side === "buy" ? bestAsk ?? bestBid : bestBid ?? bestAsk;
   useEffect(() => {
     setPriceTouched(false);
@@ -83,10 +83,15 @@ export function OrderForm({ n, symbol, tickSize, bestBid, bestAsk, picked, onPla
     setSubmitted(true);
     setResult(null);
     setError(null);
-    if (!valid || !session) return;
+    if (!valid) return;
+    if (!session && !config.data?.demo_mode) {
+      setError(C.needKey);
+      return;
+    }
     setBusy(true);
     try {
-      const order = await api<OrderOut>("/orders", { method: "POST", key: session.apiKey, body: {
+      const key = (session ?? await startPractice()).apiKey;
+      const order = await api<OrderOut>("/orders", { method: "POST", key, body: {
         symbol, side, type, tif: effectiveTif, price: type === "market" ? 0 : price.value, qty: qty.value,
         post_only: effectivePostOnly, client_order_id: crypto.randomUUID() } });
       setResult(describeResult(order, tickSize));
@@ -100,7 +105,7 @@ export function OrderForm({ n, symbol, tickSize, bestBid, bestAsk, picked, onPla
   };
 
   return (
-    <Panel id="order" n={n} title={market.sections.order} right={<span className="src">{C.meta(symbol, tickSize)}</span>}>
+    <Panel id="order" title={market.sections.order}>
       <form className="panel-b" onSubmit={place} noValidate aria-describedby="order-summary">
         <fieldset className="toggle" id="side">
           <legend className="sr-only">{C.side}</legend>
@@ -115,7 +120,7 @@ export function OrderForm({ n, symbol, tickSize, bestBid, bestAsk, picked, onPla
         </fieldset>
 
         <fieldset>
-          <legend><Term k="orderType">{C.type}</Term></legend>
+          <legend className="sr-only">{C.type}</legend>
           <div className="seg">
             {(["limit", "market"] as const).map((t) => (
               <label key={t}>
@@ -141,48 +146,44 @@ export function OrderForm({ n, symbol, tickSize, bestBid, bestAsk, picked, onPla
               <label className="label" htmlFor="price">{C.price}</label>
               <input id="price" ref={priceRef} type="text" inputMode="decimal" autoComplete="off" value={priceText}
                      aria-invalid={price.error && (submitted || priceTouched) ? true : undefined}
-                     aria-describedby="price-hint"
+                     aria-describedby="price-hint" onFocus={() => setPriceTouched(true)}
                      onChange={(e) => { setPriceText(e.target.value); setPriceTouched(true); }} />
               <span id="price-hint" className={price.error && (submitted || priceTouched) ? "err" : "hint"}>
-                {price.error && (submitted || priceTouched) ? price.error.message
-                  : priceTouched ? C.steps(tickSize) : C.prefilled}
+                {price.error && (submitted || priceTouched) ? price.error.message : C.steps(tickSize)}
               </span>
             </div>
           ) : (
             <div className="field">
-              <span className="label">{C.marketPrice}</span>
-              <p className="hint" style={{ margin: "10px 0 0" }}>{C.bestNow}</p>
+              <span className="label">{C.price}</span>
+              <p className="market-price">{C.marketPrice}</p>
             </div>
           )}
         </div>
 
         {type === "limit" && (
-          <div className="two">
+          <div className="two tif-row">
             <div className="field">
-              <label className="label" htmlFor="tif"><Term k="tif">{C.tif}</Term></label>
+              <label className="label" htmlFor="tif">{C.tif}</label>
               <select id="tif" value={tif} onChange={(e) => setTif(e.target.value as Tif)}>
                 {TIFS.map((t) => <option key={t} value={t}>{C.tifs[t]}</option>)}
               </select>
             </div>
-            <div className="field" style={{ alignSelf: "end" }}>
+            <div className="field end">
               <label className="check">
                 <input type="checkbox" checked={effectivePostOnly} disabled={tif === "ioc" || tif === "fok"}
                        onChange={(e) => setPostOnly(e.target.checked)} />
-                <Term k="postOnly">{C.postOnly}</Term>
+                <span>{C.postOnly}</span>
               </label>
             </div>
           </div>
         )}
 
+        <button type="submit" className={`btn submit ${side}`} disabled={busy} data-testid="place-order">
+          {busy ? C.placing : C.place(side, symbol)}
+        </button>
         <p className="summary" id="order-summary" aria-live="polite" data-testid="order-summary">{sentence}</p>
 
-        {session && (
-          <button type="submit" className={`btn submit ${side}`} disabled={busy} data-testid="place-order">
-            {busy ? C.placing : side === "buy" ? C.placeBuy : C.placeSell}
-          </button>
-        )}
-
-        <div aria-live="polite" style={{ marginTop: 12 }}>
+        <div aria-live="polite">
           {result && (
             <div className={`note ${result.tone === "error" ? "error" : result.tone === "ok" ? "ok" : "notice"}`}
                  role="status" data-testid="order-result">
@@ -192,9 +193,7 @@ export function OrderForm({ n, symbol, tickSize, bestBid, bestAsk, picked, onPla
           )}
           {error && <ErrorNote e={error} />}
         </div>
-        {show && session && <p className="src mono">{C.techAccount(session.accountId, session.practice)}</p>}
       </form>
-      {!session && <div className="panel-b"><TryTrading /></div>}
     </Panel>
   );
 }

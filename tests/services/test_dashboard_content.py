@@ -50,3 +50,19 @@ def test_the_live_market_lists_only_fictional_symbols(config: str) -> None:
     assert not listed & REAL, listed & REAL
     if config == "instruments.yaml":
         assert {"ACME", "GLOBEX", "INITECH", "SMOKE"} == listed
+
+
+@pytest.mark.parametrize("config", ["instruments.yaml", "instruments.test.yaml"])
+def test_only_the_demo_market_is_listed_in_the_switcher(config: str) -> None:
+    """SMOKE and the test stack's per-suite symbols trade, but never appear in the dashboard."""
+    shown = [i.symbol for i in load_instruments(REPO / "deploy/config" / config) if i.listed]
+    assert shown == ["ACME", "GLOBEX", "INITECH"]
+
+
+def test_listed_is_optional_and_must_be_a_boolean(tmp_path: Path) -> None:
+    f = tmp_path / "instruments.yaml"
+    f.write_text('instruments:\n  - {symbol: AAA, tick_size: "0.01"}\n  - {symbol: BBB, tick_size: "0.01", listed: true}\n')
+    assert [i.listed for i in load_instruments(f)] == [False, True]
+    f.write_text('instruments:\n  - {symbol: AAA, tick_size: "0.01", listed: "yes"}\n')
+    with pytest.raises(ValueError, match="listed must be true or false"):
+        load_instruments(f)
